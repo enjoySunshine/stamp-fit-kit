@@ -1,0 +1,7 @@
+{
+  "name": "stamp-fit-kit",
+  "private": true,
+  "dependencies": {
+    "saxes": "6.0.0"
+  }
+}
