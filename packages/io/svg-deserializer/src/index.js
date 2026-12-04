@@ -19,7 +19,7 @@ const { ensureString } = require('@jscad/io-utils')
 const version = require('../package.json').version
 
 const { cagLengthX, cagLengthY, svgColorForTarget } = require('./helpers')
-const { svgSvg, svgRect, svgCircle, svgGroup, svgLine, svgPath, svgEllipse, svgPolygon, svgPolyline, svgUse } = require('./svgElementHelpers')
+const { svgSvg, svgSymbol, svgRect, svgCircle, svgGroup, svgLine, svgPath, svgEllipse, svgPolygon, svgPolyline, svgUse } = require('./svgElementHelpers')
 const shapesMapGeometry = require('./shapesMapGeometry')
 const shapesMapJscad = require('./shapesMapJscad')
 
@@ -342,6 +342,7 @@ const createSvgParser = (src, pxPmm) => {
     const objMap = {
       SVG: svgSvg,
       G: svgGroup,
+      SYMBOL: svgSymbol,
       RECT: svgRect,
       CIRCLE: svgCircle,
       ELLIPSE: svgEllipse,
@@ -384,7 +385,7 @@ const createSvgParser = (src, pxPmm) => {
             }
             svgDefs.push(group)
           }
-          if (obj.type === 'group') {
+          if (obj.type === 'group' || obj.type === 'symbol') {
             svgDefs.push(obj)
           }
         } else {
@@ -416,6 +417,7 @@ const createSvgParser = (src, pxPmm) => {
     const objMap = {
       SVG: popGroup,
       DEFS: () => { svgInDefs = false },
+      SYMBOL: popGroup,
       USE: popGroup,
       G: popGroup,
       undefined: () => { }

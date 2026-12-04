@@ -92,6 +92,97 @@ const svgTransforms = (cag, element) => {
 
 const viewBoxRegExp = /([\d.-]+)[\s,]+([\d.-]+)[\s,]+([\d.-]+)[\s,]+([\d.-]+)/i
 
+const parseViewBox = (value) => {
+  if (value === undefined || value === null) return null
+  const v = viewBoxRegExp.exec(String(value).trim())
+  if (v === null) return null
+  return [parseFloat(v[1]), parseFloat(v[2]), parseFloat(v[3]), parseFloat(v[4])]
+}
+
+//
+// Convert the SYMBOL element into an object representation.
+// A symbol carries a viewBox coordinate system which is mapped into the
+// viewport established by the referencing USE element (x/y/width/height),
+// honouring the preserveAspectRatio attribute.
+//
+const svgSymbol = (element) => {
+  const obj = {
+    type: 'symbol',
+    viewBox: parseViewBox(element.viewBox) || [0, 0, 0, 0],
+    preserveAspectRatio: String(element['preserveAspectRatio'] || 'xMidYMid meet').trim(),
+    objects: []
+  }
+  // core attributes
+  svgCore(obj, element)
+  // presentation attributes
+  svgPresentation(obj, element)
+  return obj
+}
+
+//
+// Build the group which maps a symbol's viewBox coordinate system into the
+// viewport (width/height) of the referencing USE element. The returned group
+// carries scale and translate transforms in SVG user units; the regular
+// geometry mapping converts those to JSCAD coordinates (including the Y flip).
+//
+const symbolViewportGroup = (symbol, useElement) => {
+  const [vx, vy, vw, vh] = symbol.viewBox
+  const uw = parseFloat(useElement.width)
+  const uh = parseFloat(useElement.height)
+  const fit = { type: 'group', objects: JSON.parse(JSON.stringify(symbol.objects)) }
+
+  if (isNaN(uw) || isNaN(uh) || vw <= 0 || vh <= 0) {
+    return fit
+  }
+
+  const par = String(symbol.preserveAspectRatio || 'xMidYMid meet').toLowerCase()
+  let sx = 1
+  let sy = 1
+  let dx = 0
+  let dy = 0
+
+  if (par.indexOf('none') >= 0) {
+    // stretch the symbol to fill the whole viewport, ignoring aspect ratio
+    sx = uw / vw
+    sy = uh / vh
+  } else {
+    // meet (default) scales uniformly so the whole viewBox fits;
+    // slice scales to cover the viewport, cropping overflow.
+    const cover = par.indexOf('slice') >= 0
+    const m = cover ? Math.max(uw / vw, uh / vh) : Math.min(uw / vw, uh / vh)
+    sx = m
+    sy = m
+
+    // alignment of the scaled viewBox inside the viewport (default xMidYMid)
+    const align = par.replace(/meet|slice/g, '').trim() || 'xmidymid'
+    const scaledW = vw * m
+    const scaledH = vh * m
+    if (align.indexOf('xmin') === 0) {
+      dx = 0
+    } else if (align.indexOf('xmax') === 0) {
+      dx = uw - scaledW
+    } else {
+      dx = (uw - scaledW) / 2
+    }
+    if (align.indexOf('ymin') >= 0) {
+      dy = 0
+    } else if (align.indexOf('ymax') >= 0) {
+      dy = uh - scaledH
+    } else {
+      dy = (uh - scaledH) / 2
+    }
+    // account for a non-zero viewBox origin
+    dx = dx - vx * m
+    dy = dy - vy * m
+  }
+
+  fit.transforms = [
+    { scale: [String(sx), String(sy)] },
+    { translate: [String(dx), String(dy)] }
+  ]
+  return fit
+}
+
 const svgSvg = (element, { customPxPmm }) => {
   // default SVG with no viewport
   const obj = { type: 'svg', x: 0, y: 0, width: '100%', height: '100%', strokeWidth: '1' }
@@ -432,9 +523,19 @@ const svgUse = (element, { svgObjects }) => {
     let ref = element['xlink:href']
     if (ref[0] === '#') { ref = ref.slice(1, ref.length) }
     if (svgObjects[ref] !== undefined) {
-      ref = svgObjects[ref]
-      ref = JSON.parse(JSON.stringify(ref))
-      obj.objects.push(ref)
+      const named = svgObjects[ref]
+      if (named.type === 'symbol') {
+        // a symbol is mapped into the USE viewport (x/y/width/height)
+        obj.objects.push(symbolViewportGroup(named, element))
+      } else {
+        ref = JSON.parse(JSON.stringify(named))
+        // the width/height of the USE element define the print slot size;
+        // for a referenced shape they replace the shape's own dimensions
+        // while the shape's x/y (origin) stay unchanged
+        if ('width' in element) { ref.width = element.width }
+        if ('height' in element) { ref.height = element.height }
+        obj.objects.push(ref)
+      }
     }
   }
   return obj
@@ -444,6 +545,7 @@ module.exports = {
   svgCore,
   svgPresentation,
   svgSvg,
+  svgSymbol,
   svgRect,
   svgCircle,
   svgEllipse,
